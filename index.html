@@ -119,7 +119,7 @@ input[type=number]{font:inherit;color:var(--tx);background:#262d3c;border:1px so
   <section id="sec-frames" hidden>
     <h2>Рамки своего шаблона</h2>
     <div class="row" id="rowfad"><button id="fadd">Добавить рамку</button><button id="fdel">Удалить рамку</button></div>
-    <div class="row"><label style="width:auto;color:var(--tx)"><input type="checkbox" id="fedit" checked> Править рамки мышью</label></div>
+    <div class="row" id="rowfedit"><label style="width:auto;color:var(--tx)"><input type="checkbox" id="fedit" checked> Править рамки мышью</label></div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px">
       <label class="nf">X<input id="fx" type="number" step="0.1"></label><label class="nf">Y<input id="fy" type="number" step="0.1"></label>
       <label class="nf">Ш<input id="fw" type="number" step="0.1" min="1"></label><label class="nf">В<input id="fh" type="number" step="0.1" min="1"></label>
@@ -132,10 +132,10 @@ input[type=number]{font:inherit;color:var(--tx);background:#262d3c;border:1px so
     <h2>Лист 10×15: полароид</h2>
     <div class="row"><label style="width:auto;color:var(--tx)"><input type="checkbox" id="fcut" checked> Линия обрезки посередине (печатается)</label></div>
     <div id="pgrid">
-      <div class="row"><label style="width:auto;color:var(--tx)"><input type="checkbox" id="fmir" checked> Связать половинки (правка одной меняет вторую)</label></div>
+      <div class="row"><label style="width:auto;color:var(--tx)"><input type="checkbox" id="fmir" checked> Строго по центру, половинки повторяют друг друга</label></div>
       <div class="row"><button id="pcenter">По центру половинки</button><button id="pcopy">Копия фото во вторую</button></div>
     </div>
-    <p class="hint">Лист 150×100 мм режется пополам на две карточки 75×100 мм. Угловые точки рамки меняют её размер у обеих половинок сразу, числа можно задать в блоке «Рамки». Фото внутри рамки двигайте мышью, масштаб меняют колесо и ползунок.</p>
+    <p class="hint">Лист 150×100 мм режется пополам на две карточки 75×100 мм. Серая область — место для фото, всё снаружи остаётся белым фоном. Центр рамки всегда строго по центру половинки: тяните угловую точку или задайте ширину и высоту в блоке «Рамки», вторая половинка повторяет изменения. Фото внутри рамки двигайте мышью, масштаб меняют колесо и ползунок. Чтобы двигать рамки свободно, снимите галочку.</p>
   </section>
   <section id="sec-guides">
     <h2>Направляющие</h2>
@@ -394,7 +394,7 @@ function buildRatios(){
   const add=(t,on,fn)=>{const b=document.createElement('button');b.textContent=t;if(on)b.className='on';b.onclick=fn;box.appendChild(b)};
   const after=()=>{buildRatios();fit();draw()};
   RATIOS.forEach(([v,t])=>add(t,!S.paper&&v===S.ratio,()=>{S.paper=null;S.mirror=false;S.ratio=v;if(q.value==='print')q.value='auto';after()}));
-  Object.entries(PAPER).forEach(([k,d])=>add(k==='10×15'?'10×15 Полароид':k,S.paper===k,()=>{S.paper=k;S.ratio=(GUIDES[k]||k==='10×15'||S.ratio>1)?d[1]/d[0]:d[0]/d[1];q.value='print';if(k==='10×15')setPolaroid();else S.mirror=false;after()}));
+  Object.entries(PAPER).forEach(([k,d])=>add(k==='10×15'?'10×15 Полароид':k,S.paper===k,()=>{S.paper=k;S.ratio=(GUIDES[k]||k==='10×15'||S.ratio>1)?d[1]/d[0]:d[0]/d[1];q.value='print';if(k==='10×15'){S.ratio=1.5;setPolaroid()}else S.mirror=false;after()}));
   o.disabled=o.hidden=!S.paper;
   $('#gwrap').hidden=!(S.paper&&GUIDES[S.paper]);
   if(S.paper)o.textContent='Для печати, 300 dpi ('+S.paper+')';
@@ -622,8 +622,8 @@ function frameDown(e){
   if(!(S.layout===-1&&S.mode==='grid'&&(S.edit||S.mirror)))return false;
   const[px,py]=pos(e),H=BASE/S.ratio,rs=rects(),r0=rs[S.sel];
   if(r0)for(const[k,cx,cy]of[['nw',r0.x,r0.y],['ne',r0.x+r0.w,r0.y],['sw',r0.x,r0.y+r0.h],['se',r0.x+r0.w,r0.y+r0.h]])
-    if(Math.hypot(px-cx,py-cy)<26){drag={fm:k,i:S.sel,r:{...r0}};cv.setPointerCapture(e.pointerId);return true}
-  if(S.mirror&&!S.edit)return false;
+    if(Math.hypot(px-cx,py-cy)<22*(cv.width/cv.getBoundingClientRect().width)){drag={fm:k,i:S.sel,r:{...r0}};cv.setPointerCapture(e.pointerId);return true}
+  if(S.mirror)return false;
   for(let i=rs.length-1;i>=0;i--){
     const r=rs[i];
     if(px>=r.x&&px<=r.x+r.w&&py>=r.y&&py<=r.y+r.h){S.sel=i;drag={fm:'mv',i,px,py,r:{...r}};cv.setPointerCapture(e.pointerId);syncFrame();draw();return true}
@@ -636,6 +636,11 @@ function frameDown(e){
 function frameMove(e){
   const[px,py]=pos(e),H=BASE/S.ratio,d=drag,f=S.custom[d.i];if(!f)return;
   S.alt=e.altKey;S.snapLines=[];
+  if(S.mirror&&S.custom.length===2&&d.fm!=='mv'&&d.fm!=='new'){
+    const cx=(d.i?.75:.25)*BASE,cy=H/2;
+    f[2]=2*Math.abs(snapv(px,'v')-cx)/BASE;f[3]=2*Math.abs(snapv(py,'h')-cy)/H;
+    mirrorFrame(d.i);syncFrame();draw();return;
+  }
   let x0=d.r.x,y0=d.r.y,x1=x0+d.r.w,y1=y0+d.r.h;
   const pick=(a,b)=>a===0?b:b===0?a:(Math.abs(a)<=Math.abs(b)?a:b);
   if(d.fm==='mv'){
@@ -668,10 +673,10 @@ function syncFrame(){
   $('#sec-frames').hidden=!on;
   $('#rowgap').hidden=S.mode==='free'||S.layout===-1;
   if(!on)return;
-  $('#rowfad').hidden=S.mirror;
+  $('#rowfad').hidden=S.mirror;$('#rowfedit').hidden=S.mirror;
   const rw=refW(),rh=rw/S.ratio,f=S.custom[S.sel],u=uf(),off=S.mirror&&S.sel===1?.5:0;
-  $('#funit').textContent=u.u==='мм'?'Размеры в мм. Лист 150×100 мм, половинка 75×100 мм. X и Y считаются от левого верхнего угла своей половинки.':'Координаты в px. Ширина макета '+rw+' px, высота '+Math.round(rh)+' px.';
-  ['fx','fy','fw','fh'].forEach((id,k)=>{const el=$('#'+id);el.disabled=!f;if(f&&document.activeElement!==el)el.value=Math.round((f[k]-(k===0?off:0))*(k%2?rh:rw)/u.k*10)/10});
+  $('#funit').textContent=u.u==='мм'?(S.mirror?'Рамка всегда по центру половинки (75×100 мм). Меняются только ширина и высота, в мм.':'Размеры в мм. Лист 150×100 мм, половинка 75×100 мм. X и Y считаются от левого верхнего угла своей половинки.'):'Координаты в px. Ширина макета '+rw+' px, высота '+Math.round(rh)+' px.';
+  ['fx','fy','fw','fh'].forEach((id,k)=>{const el=$('#'+id);el.disabled=!f||(S.mirror&&k<2);if(f&&document.activeElement!==el)el.value=Math.round((f[k]-(k===0?off:0))*(k%2?rh:rw)/u.k*10)/10});
 }
 function syncGuides(){
   $('#gpos').placeholder='позиция, '+uf().u;
@@ -694,7 +699,7 @@ function drawFrames(){
   ctx.save();ctx.setLineDash([12,8]);ctx.lineWidth=3;ctx.strokeStyle='#5b8cff';
   const rs=rects();rs.forEach(r=>ctx.strokeRect(r.x,r.y,r.w,r.h));
   const r=rs[S.sel];
-  if(r){ctx.setLineDash([]);ctx.fillStyle='#5b8cff';[[r.x,r.y],[r.x+r.w,r.y],[r.x,r.y+r.h],[r.x+r.w,r.y+r.h]].forEach(q=>ctx.fillRect(q[0]-11,q[1]-11,22,22))}
+  if(r){ctx.setLineDash([]);ctx.fillStyle='#5b8cff';const hs=16*cv.width/cv.getBoundingClientRect().width;[[r.x,r.y],[r.x+r.w,r.y],[r.x,r.y+r.h],[r.x+r.w,r.y+r.h]].forEach(q=>ctx.fillRect(q[0]-hs/2,q[1]-hs/2,hs,hs))}
   ctx.restore();
 }
 function drawSnap(){
@@ -858,12 +863,12 @@ $('#cropimg').onclick=()=>{const l=cur();if(l&&l.t==='i')openCrop(l)};
 const uf=()=>S.paper==='10×15'?{u:'мм',k:refW()/150}:{u:'px',k:1};
 function mirrorFrame(i){
   const f=S.custom[i],o=S.custom[1-i];if(!f||!o)return;
-  let hx=Math.max(0,Math.min(f[0]-(i?.5:0),.49));
-  f[2]=Math.min(f[2],.5-hx);f[3]=Math.min(f[3],1);f[1]=Math.max(0,Math.min(f[1],1-f[3]));
-  f[0]=hx+(i?.5:0);
-  o[0]=hx+(i?0:.5);o[1]=f[1];o[2]=f[2];o[3]=f[3];
+  f[2]=Math.max(.02,Math.min(f[2],.5));f[3]=Math.max(.02,Math.min(f[3],1));
+  f[0]=(i?.5:0)+(.5-f[2])/2;f[1]=(1-f[3])/2;
+  o[0]=(i?0:.5)+(.5-f[2])/2;o[1]=f[1];o[2]=f[2];o[3]=f[3];
 }
 function setPolaroid(){
+  if(S.mode!=='grid')setMode('grid');
   S.layout=-1;S.mirror=true;S.edit=false;$('#fedit').checked=false;
   S.custom=[[.05,.2,.4,.6],[.55,.2,.4,.6]];S.sel=0;
   syncCells();buildLayouts();
