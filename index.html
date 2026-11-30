@@ -133,9 +133,10 @@ input[type=number]{font:inherit;color:var(--tx);background:#262d3c;border:1px so
     <div class="row"><label style="width:auto;color:var(--tx)"><input type="checkbox" id="fcut" checked> Линия обрезки посередине (печатается)</label></div>
     <div id="pgrid">
       <div class="row"><label style="width:auto;color:var(--tx)"><input type="checkbox" id="fmir" checked> Строго по центру, половинки повторяют друг друга</label></div>
+      <div class="row"><button id="pup">▲ Выше</button><button id="pdown">▼ Ниже</button></div>
       <div class="row"><button id="pcenter">По центру половинки</button><button id="pcopy">Копия фото во вторую</button></div>
     </div>
-    <p class="hint">Лист 150×100 мм режется пополам на две карточки 75×100 мм. Серая область — место для фото, всё снаружи остаётся белым фоном. Центр рамки всегда строго по центру половинки: тяните угловую точку или задайте ширину и высоту в блоке «Рамки», вторая половинка повторяет изменения. Фото внутри рамки двигайте мышью, масштаб меняют колесо и ползунок. Чтобы двигать рамки свободно, снимите галочку.</p>
+    <p class="hint">Лист 150×100 мм режется пополам на две карточки 75×100 мм. Серая область — место для фото, всё снаружи остаётся белым фоном. По горизонтали рамка всегда строго по центру половинки. Угловые точки меняют размер, оранжевая точка на верхней границе двигает рамку вверх и вниз, то же делают кнопки ▲▼ (Shift — шаг 5 мм) и число Y в блоке «Рамки». Вторая половинка повторяет всё. Фото внутри рамки двигайте мышью, масштаб меняют колесо и ползунок. Чтобы двигать рамки свободно, снимите галочку.</p>
   </section>
   <section id="sec-guides">
     <h2>Направляющие</h2>
@@ -621,8 +622,10 @@ function snapv(v,d,quiet){
 function frameDown(e){
   if(!(S.layout===-1&&S.mode==='grid'&&(S.edit||S.mirror)))return false;
   const[px,py]=pos(e),H=BASE/S.ratio,rs=rects(),r0=rs[S.sel];
+  const hf=cv.width/cv.getBoundingClientRect().width;
+  if(r0&&S.mirror&&Math.hypot(px-(r0.x+r0.w/2),py-r0.y)<22*hf){drag={fm:'mvy',i:S.sel,py,r:{...r0}};cv.setPointerCapture(e.pointerId);return true}
   if(r0)for(const[k,cx,cy]of[['nw',r0.x,r0.y],['ne',r0.x+r0.w,r0.y],['sw',r0.x,r0.y+r0.h],['se',r0.x+r0.w,r0.y+r0.h]])
-    if(Math.hypot(px-cx,py-cy)<22*(cv.width/cv.getBoundingClientRect().width)){drag={fm:k,i:S.sel,r:{...r0}};cv.setPointerCapture(e.pointerId);return true}
+    if(Math.hypot(px-cx,py-cy)<22*(cv.width/cv.getBoundingClientRect().width)){drag={fm:k,i:S.sel,r:{...r0},cy:S.custom[S.sel][1]+S.custom[S.sel][3]/2};cv.setPointerCapture(e.pointerId);return true}
   if(S.mirror)return false;
   for(let i=rs.length-1;i>=0;i--){
     const r=rs[i];
@@ -637,8 +640,16 @@ function frameMove(e){
   const[px,py]=pos(e),H=BASE/S.ratio,d=drag,f=S.custom[d.i];if(!f)return;
   S.alt=e.altKey;S.snapLines=[];
   if(S.mirror&&S.custom.length===2&&d.fm!=='mv'&&d.fm!=='new'){
-    const cx=(d.i?.75:.25)*BASE,cy=H/2;
-    f[2]=2*Math.abs(snapv(px,'v')-cx)/BASE;f[3]=2*Math.abs(snapv(py,'h')-cy)/H;
+    const pk=(a,b)=>a===0?b:b===0?a:(Math.abs(a)<=Math.abs(b)?a:b);
+    if(d.fm==='mvy'){
+      const dy=py-d.py,y0=d.r.y+dy,y1=d.r.y+d.r.h+dy,ym=d.r.y+d.r.h/2+dy;
+      const a=snapv(y0,'h',1)-y0,b=snapv(y1,'h',1)-y1,c=snapv(ym,'h',1)-ym,sh=pk(pk(a,b),c);
+      f[1]=(y0+sh)/H;
+      if(sh!==0)S.snapLines.push({d:'h',v:(sh===a?y0:sh===b?y1:ym)+sh});
+      mirrorFrame(d.i);syncFrame();draw();return;
+    }
+    const cx=(d.i?.75:.25)*BASE;
+    f[2]=2*Math.abs(snapv(px,'v')-cx)/BASE;f[3]=2*Math.abs(snapv(py,'h')-d.cy*H)/H;f[1]=d.cy-f[3]/2;
     mirrorFrame(d.i);syncFrame();draw();return;
   }
   let x0=d.r.x,y0=d.r.y,x1=x0+d.r.w,y1=y0+d.r.h;
@@ -675,8 +686,8 @@ function syncFrame(){
   if(!on)return;
   $('#rowfad').hidden=S.mirror;$('#rowfedit').hidden=S.mirror;
   const rw=refW(),rh=rw/S.ratio,f=S.custom[S.sel],u=uf(),off=S.mirror&&S.sel===1?.5:0;
-  $('#funit').textContent=u.u==='мм'?(S.mirror?'Рамка всегда по центру половинки (75×100 мм). Меняются только ширина и высота, в мм.':'Размеры в мм. Лист 150×100 мм, половинка 75×100 мм. X и Y считаются от левого верхнего угла своей половинки.'):'Координаты в px. Ширина макета '+rw+' px, высота '+Math.round(rh)+' px.';
-  ['fx','fy','fw','fh'].forEach((id,k)=>{const el=$('#'+id);el.disabled=!f||(S.mirror&&k<2);if(f&&document.activeElement!==el)el.value=Math.round((f[k]-(k===0?off:0))*(k%2?rh:rw)/u.k*10)/10});
+  $('#funit').textContent=u.u==='мм'?(S.mirror?'Рамка всегда по центру по горизонтали. Меняются ширина, высота и положение по вертикали (Y), всё в мм.':'Размеры в мм. Лист 150×100 мм, половинка 75×100 мм. X и Y считаются от левого верхнего угла своей половинки.'):'Координаты в px. Ширина макета '+rw+' px, высота '+Math.round(rh)+' px.';
+  ['fx','fy','fw','fh'].forEach((id,k)=>{const el=$('#'+id);el.disabled=!f||(S.mirror&&k===0);if(f&&document.activeElement!==el)el.value=Math.round((f[k]-(k===0?off:0))*(k%2?rh:rw)/u.k*10)/10});
 }
 function syncGuides(){
   $('#gpos').placeholder='позиция, '+uf().u;
@@ -699,7 +710,16 @@ function drawFrames(){
   ctx.save();ctx.setLineDash([12,8]);ctx.lineWidth=3;ctx.strokeStyle='#5b8cff';
   const rs=rects();rs.forEach(r=>ctx.strokeRect(r.x,r.y,r.w,r.h));
   const r=rs[S.sel];
-  if(r){ctx.setLineDash([]);ctx.fillStyle='#5b8cff';const hs=16*cv.width/cv.getBoundingClientRect().width;[[r.x,r.y],[r.x+r.w,r.y],[r.x,r.y+r.h],[r.x+r.w,r.y+r.h]].forEach(q=>ctx.fillRect(q[0]-hs/2,q[1]-hs/2,hs,hs))}
+  if(r){ctx.setLineDash([]);ctx.fillStyle='#5b8cff';const hs=16*cv.width/cv.getBoundingClientRect().width;[[r.x,r.y],[r.x+r.w,r.y],[r.x,r.y+r.h],[r.x+r.w,r.y+r.h]].forEach(q=>ctx.fillRect(q[0]-hs/2,q[1]-hs/2,hs,hs));
+    if(S.mirror){
+      const hx=r.x+r.w/2,hy=r.y,u=hs*.7;
+      ctx.fillStyle='#ff9f1c';ctx.beginPath();ctx.arc(hx,hy,u*1.25,0,7);ctx.fill();
+      ctx.strokeStyle='#fff';ctx.lineWidth=2.5;ctx.beginPath();
+      ctx.moveTo(hx,hy-u*.65);ctx.lineTo(hx,hy+u*.65);
+      ctx.moveTo(hx-u*.38,hy-u*.27);ctx.lineTo(hx,hy-u*.65);ctx.lineTo(hx+u*.38,hy-u*.27);
+      ctx.moveTo(hx-u*.38,hy+u*.27);ctx.lineTo(hx,hy+u*.65);ctx.lineTo(hx+u*.38,hy+u*.27);
+      ctx.stroke();
+    }}
   ctx.restore();
 }
 function drawSnap(){
@@ -715,8 +735,9 @@ function delFrame(){if(S.mirror)return;const i=S.sel;if(!S.custom[i])return;S.cu
   const f=S.custom[S.sel];if(!f)return;
   const rw=refW(),rh=rw/S.ratio,u=uf(),v=['fx','fy','fw','fh'].map(i=>parseFloat($('#'+i).value));
   if(v.some(isNaN))return;
-  const off=S.mirror&&S.sel===1?.5:0;
+  const off=S.mirror&&S.sel===1?.5:0,cyOld=f[1]+f[3]/2;
   f[0]=v[0]*u.k/rw+off;f[1]=v[1]*u.k/rh;f[2]=Math.max(v[2]*u.k,1)/rw;f[3]=Math.max(v[3]*u.k,1)/rh;
+  if(S.mirror&&id!=='fy')f[1]=cyOld-f[3]/2;
   if(S.mirror&&S.custom.length===2)mirrorFrame(S.sel);
   draw();
 });
@@ -864,7 +885,7 @@ const uf=()=>S.paper==='10×15'?{u:'мм',k:refW()/150}:{u:'px',k:1};
 function mirrorFrame(i){
   const f=S.custom[i],o=S.custom[1-i];if(!f||!o)return;
   f[2]=Math.max(.02,Math.min(f[2],.5));f[3]=Math.max(.02,Math.min(f[3],1));
-  f[0]=(i?.5:0)+(.5-f[2])/2;f[1]=(1-f[3])/2;
+  f[0]=(i?.5:0)+(.5-f[2])/2;f[1]=Math.max(0,Math.min(f[1],1-f[3]));
   o[0]=(i?0:.5)+(.5-f[2])/2;o[1]=f[1];o[2]=f[2];o[3]=f[3];
 }
 function setPolaroid(){
@@ -882,6 +903,8 @@ function drawCut(){
 $('#fcut').onchange=e=>{S.cut=e.target.checked;draw()};
 $('#fmir').onchange=e=>{S.mirror=e.target.checked;if(S.mirror&&S.custom.length===2)mirrorFrame(S.sel<0?0:S.sel);syncFrame();draw()};
 $('#pcenter').onclick=()=>{const i=S.sel<0?0:S.sel,f=S.custom[i];if(!f)return;f[0]=(i?.5:0)+(.5-f[2])/2;f[1]=(1-f[3])/2;if(S.mirror)mirrorFrame(i);syncFrame();draw()};
+const pstep=(e,dir)=>{const i=S.sel<0?0:S.sel,f=S.custom[i];if(!f)return;f[1]+=dir*(e.shiftKey?.05:.005);if(S.mirror)mirrorFrame(i);else f[1]=Math.max(0,Math.min(f[1],1-f[3]));syncFrame();draw()};
+$('#pup').onclick=e=>pstep(e,-1);$('#pdown').onclick=e=>pstep(e,1);
 $('#pcopy').onclick=()=>{const i=S.sel<0?0:S.sel,c=S.cells[i];if(!c)return;S.cells[1-i]={...c};draw()};
 addEventListener('resize',fit);
 
